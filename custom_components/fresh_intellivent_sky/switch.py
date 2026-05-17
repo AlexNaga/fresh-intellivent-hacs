@@ -16,9 +16,11 @@ from homeassistant.helpers.update_coordinator import (
 )
 from pyfreshintellivent import FreshIntelliVent
 
-from .const import CONSTANT_SPEED_UPDATE, DOMAIN, ENABLED_KEY, RPM_KEY
+from .const import BOOST_UPDATE, CONSTANT_SPEED_UPDATE, DOMAIN, ENABLED_KEY, MINUTES_KEY, RPM_KEY
 
 _LOGGER = logging.getLogger(__name__)
+
+BOOST_DURATION_SECONDS = 600  # 10 minutes
 
 
 async def async_setup_entry(
@@ -42,6 +44,15 @@ async def async_setup_entry(
                 ),
                 entity_category=EntityCategory.CONFIG,
                 keys=["constant_speed", "enabled"],
+            ),
+            FreshIntelliventSkySwitch(
+                coordinator,
+                coordinator.data,
+                SwitchEntityDescription(
+                    key="boost",
+                    name="Boost",
+                ),
+                keys=["boost"],
             ),
         ]
     )
@@ -71,6 +82,7 @@ class FreshIntelliventSkySwitch(
         self.device = device
         self._attr_unique_id = f"{device.manufacturer}_{name}_{entity_description.key}"
         self._attr_entity_category = entity_category
+        self._boost_state = None
         self._keys = keys
         self._id = device.address
         self._attr_device_info = DeviceInfo(
@@ -89,6 +101,11 @@ class FreshIntelliventSkySwitch(
     @property
     def is_on(self) -> bool:
         """Return the value reported by the sensor."""
+        if self.entity_description.key == "boost":
+            if self._boost_state is not None:
+                return self._boost_state
+            return self.coordinator.data.sensors.mode == 103
+
         if self._keys is None:
             return None
         value = self.coordinator.data.modes
@@ -101,10 +118,16 @@ class FreshIntelliventSkySwitch(
 
     async def async_turn_on(self, **kwargs) -> None:
         """Turn on."""
+        if self.entity_description.key == "boost":
+            self._boost_state = True
+            self.async_write_ha_state()
         await self.update_state(True)
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn off."""
+        if self.entity_description.key == "boost":
+            self._boost_state = False
+            self.async_write_ha_state()
         await self.update_state(False)
 
     async def update_state(self, new_value: bool) -> None:
@@ -115,6 +138,12 @@ class FreshIntelliventSkySwitch(
             self.coordinator.hass.data[CONSTANT_SPEED_UPDATE] = {
                 ENABLED_KEY: new_value,
                 RPM_KEY: self.device.modes["constant_speed"][RPM_KEY],
+            }
+        elif key == "boost":
+            self.coordinator.hass.data[BOOST_UPDATE] = {
+                ENABLED_KEY: new_value,
+                RPM_KEY: 2400,
+                MINUTES_KEY: BOOST_DURATION_SECONDS if new_value else 0,
             }
 
         await self.coordinator.async_request_refresh()

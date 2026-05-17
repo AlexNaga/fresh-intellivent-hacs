@@ -96,10 +96,11 @@ async def async_setup_entry(
             if auth_key is not None:
                 await client.authenticate(authentication_code=auth_key)
             await client.fetch_sensor_data()
-            await client.fetch_device_information()
 
             updates = FetchAndUpdate(hass=hass, client=client)
             await updates.update_all()
+
+            await client.fetch_device_information()
 
         except Exception as err:  # pylint: disable=broad-except
             error = UpdateFailed(f"Unable to fetch data: {err}")
